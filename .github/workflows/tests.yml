@@ -1,0 +1,56 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '40 4 * * *' # every day at 09:40 in Islamabad
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: 'Python ${{ matrix.python }}'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.11', '3.12', '3.13']
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: '${{ matrix.python }}', cache: pip }
+      - run: pip install -r requirements.txt ruff==0.17.8
+      - run: ruff check .
+      - run: pytest -v # no keys and no network needed
+      - name: Check ten example tickets
+        run: python scripts/demo_ticket_checks.py
+        env: { PYTHONPATH: src }
+
+  docker:
+    name: Docker image starts and answers
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -t provepr .
+      - run: docker run -d --name provepr -p 8080:8080 -e PROVEPR_TRIGGER_SECRET=only-for-this-run provepr
+      - name: Ask for its health
+        run: |
+          curl -sSf --retry 30 --retry-delay 1 --retry-all-errors http://localhost:8080/health | tee health.json
+          grep -q '"status":"ok"' health.json
+      - name: A review needs the right secret
+        run: |
+          ask() { curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:8080/v1/review -H 'Content-Type: application/json' -d '{"repo": "example/demo-app", "pr": 1, "ticket": "DEMO-1"}' "$@"; }
+          test "$(ask)" = 401
+          test "$(ask -H 'Authorization: Bearer wrong')" = 403
+      - run: docker logs provepr
+        if: ${{ !cancelled() }}

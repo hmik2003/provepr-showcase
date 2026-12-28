@@ -1,0 +1,51 @@
+# Byte-compiled / cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Virtual environments
+.venv/
+.venv312/
+venv/
+env/
+
+# Environment & secrets — NEVER commit
+.env
+.env.local
+.env.*.local
+*.pem
+.cloudrun_url
+
+# Hermes local runtime junk — keep committed project plugin
+.hermes/*
+!.hermes/plugins/
+.hermes/plugins/*
+!.hermes/plugins/provepr/
+!.hermes/plugins/provepr/**
+
+# Test / coverage
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# IDE / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Local git worktrees
+.worktrees/
+
+# Build
+dist/
+build/
+*.egg-info/
+
+.tmp-hermes-agent/
+

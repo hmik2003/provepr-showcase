@@ -1,0 +1,62 @@
+# Copy into your repo as:
+#   .github/workflows/provepr-cloudrun.yml
+#
+# Secrets (repo or org):
+#   PROVEPR_URL              e.g. https://your-service.example.com
+#   PROVEPR_TRIGGER_SECRET   same Bearer secret as Cloud Run
+#
+# Install the ProvePR GitHub App on the repo (comments appear as your-app[bot]).
+
+name: ProvePR review (Cloud Run)
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [staging]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  provepr:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call ProvePR /v1/pr-hook
+        env:
+          PROVEPR_URL: ${{ secrets.PROVEPR_URL }}
+          PROVEPR_TRIGGER_SECRET: ${{ secrets.PROVEPR_TRIGGER_SECRET }}
+          # Never interpolate PR title/body into the script source — they are
+          # untrusted and would run as shell if expanded inside the run: block.
+          PR_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_BRANCH: ${{ github.head_ref }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PROVEPR_URL:-}" ] || [ -z "${PROVEPR_TRIGGER_SECRET:-}" ]; then
+            echo "Missing PROVEPR_URL or PROVEPR_TRIGGER_SECRET"
+            exit 1
+          fi
+          BODY=$(jq -n \
+            --arg repo "$PR_REPO" \
+            --argjson pr "$PR_NUMBER" \
+            --arg title "$PR_TITLE" \
+            --arg body "$PR_BODY" \
+            --arg branch "$PR_BRANCH" \
+            --arg pr_url "$PR_URL" \
+            '{repo:$repo, pr:$pr, title:$title, body:$body, branch:$branch, pr_url:$pr_url, post:true}')
+          curl -sS -f -X POST "${PROVEPR_URL%/}/v1/pr-hook" \
+            -H "Authorization: Bearer ${PROVEPR_TRIGGER_SECRET}" \
+            -H "Content-Type: application/json" \
+            -d "$BODY" | tee /tmp/provepr-response.json
+          echo
+          python - <<'PY'
+          import json, sys
+          data = json.load(open("/tmp/provepr-response.json"))
+          print("action=", data.get("action"), "ticket=", data.get("ticket_key"), "ok=", data.get("ok"))
+          if not data.get("ok"):
+              sys.exit(1)
+          PY
